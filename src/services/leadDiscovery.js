@@ -39,7 +39,7 @@ class LeadDiscovery {
         max_tokens: 2000,
         tools: [
           {
-            type: "web_search",
+            type: "web_search_20250305", // Fixed: was "web_search"
             name: "web_search"
           }
         ],
@@ -89,13 +89,14 @@ Return ONLY valid JSON array. No markdown, no explanation.`
       const data = JSON.parse(jsonMatch[0]);
       
       // Validate and normalize
-      return Array.isArray(data) ? data.map(item => ({
-        company_name: item.company_name || item.name || '',
-        description: item.description || '',
-        website: item.website || item.url || '',
-        key_signals: item.key_signals || item.signals || [],
-        source: 'web_search'
-      })).filter(item => item.company_name) : [];
+      return Array.isArray(data) ?
+        data.map(item => ({
+          company_name: item.company_name || item.name || '',
+          description: item.description || '',
+          website: item.website || item.url || '',
+          key_signals: item.key_signals || item.signals || [],
+          source: 'web_search'
+        })).filter(item => item.company_name) : [];
 
     } catch (error) {
       console.error('Error parsing discovery response:', error.message);
