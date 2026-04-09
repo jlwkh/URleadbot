@@ -2,7 +2,15 @@ const Anthropic = require('@anthropic-ai/sdk');
 
 class LeadDiscovery {
   constructor(apiKey) {
-    this.client = new Anthropic({ apiKey });
+    if (!apiKey) {
+      throw new Error('ANTHROPIC_API_KEY is not set. Please configure it in your Railway environment variables.');
+    }
+    this.client = new Anthropic({
+      apiKey,
+      defaultHeaders: {
+        'anthropic-beta': 'web-search-2025-03-05',
+      },
+    });
   }
 
   async executeSearchBatch() {

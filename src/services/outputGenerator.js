@@ -1,4 +1,4 @@
-const stringify = require('csv-stringify/sync');
+const { stringify } = require('csv-stringify/sync');
 
 class OutputGenerator {
   generateCSV(leads) {
