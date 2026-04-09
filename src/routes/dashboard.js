@@ -1,5 +1,5 @@
 const express = require('express');
-const { Parser } = require('json2csv');
+const { stringify } = require('csv-stringify/sync'); // Fixed: was json2csv
 const router = express.Router();
 
 module.exports = (pool) => {
@@ -45,7 +45,7 @@ module.exports = (pool) => {
 
       // Search
       if (search) {
-        query += ` AND (company_name ILIKE $${params.length + 1} OR description ILIKE $${params.length + 1})`;
+        query += ` AND (company_name ILIKE $${params.length + 1} OR description ILIKE $${params.length + 2})`;
         params.push(`%${search}%`);
         params.push(`%${search}%`);
       }
@@ -224,8 +224,12 @@ module.exports = (pool) => {
         'recommended_next_step'
       ];
 
-      const json2csvParser = new Parser({ fields });
-      const csv = json2csvParser.parse(result.rows);
+      // Fixed: replaced json2csv Parser with csv-stringify
+      const csv = stringify(result.rows, {
+        header: true,
+        columns: fields,
+        bom: true,
+      });
 
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', `attachment; filename="ur_leads_${new Date().toISOString().split('T')[0]}.csv"`);
