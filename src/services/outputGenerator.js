@@ -1,8 +1,8 @@
-const { Parser } = require('json2csv');
+const stringify = require('csv-stringify/sync');
 
 class OutputGenerator {
   generateCSV(leads) {
-    const fields = [
+    const columns = [
       'company_name',
       'parent_company',
       'description',
@@ -26,19 +26,24 @@ class OutputGenerator {
       'needs_manual_verification',
     ];
 
-    const opts = {
-      fields,
-      defaultValue: '',
-      withBOM: true,
-    };
-
     try {
-      const parser = new Parser(opts);
-      return parser.parse(leads);
+      const data = leads.map(lead => 
+        columns.map(col => lead[col] ?? '')
+      );
+
+      const csv = stringify(
+        data,
+        {
+          header: true,
+          columns: columns,
+          bom: true,
+        }
+      );
+
+      return csv;
     } catch (error) {
       console.error('CSV generation error:', error);
-      // Fallback to manual CSV generation
-      return this.generateCSVManual(leads, fields);
+      return this.generateCSVManual(leads, columns);
     }
   }
 
