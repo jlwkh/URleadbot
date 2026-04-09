@@ -5,7 +5,6 @@ const cron = require('node-cron');
 const path = require('path');
 const LeadDiscovery = require('./services/leadDiscovery');
 const LeadProcessor = require('./services/leadProcessor');
-const EmailService = require('./services/emailService');
 const OutputGenerator = require('./services/outputGenerator');
 const dashboardRoutes = require('./routes/dashboard');
 
@@ -112,27 +111,20 @@ async function runDailyLeadSearch() {
       }
     }
 
-    console.log(`Processed ${processedLeads.length} leads (${processedLeads.filter(l => l.icp_tier === 'TIER_1').length} Tier 1)`);
+    console.log(`Processed ${processedLeads.length} leads (${processedLeads.filter(l => l.icp_tier === 'TIER_1A' || l.icp_tier === 'TIER_1B' || l.icp_tier === 'TIER_1C').length} Tier 1)`);
 
-    // 5. Save to database
+    // 6. Save to database
     for (const lead of processedLeads) {
       await saveLead(pool, lead);
     }
 
-    // 6. Generate outputs
+    // 7. Generate outputs (stored in database, accessible via dashboard)
     const outputGenerator = new OutputGenerator();
     const csv = outputGenerator.generateCSV(processedLeads);
     const jsonl = outputGenerator.generateJSONL(processedLeads);
     
-    // 7. Send email
-    const emailService = new EmailService();
-    await emailService.sendDailyReport(
-      processedLeads,
-      historicalNames.size + processedLeads.length,
-      duplicatesFiltered,
-      csv,
-      jsonl
-    );
+    // Note: Email sending removed - dashboard is primary interface
+    // If you want to re-enable email, uncomment emailService import and add back here
 
     const endTime = new Date();
     const duration = (endTime - startTime) / 1000;
@@ -142,9 +134,9 @@ async function runDailyLeadSearch() {
       new_leads: processedLeads.length,
       duplicates_filtered: duplicatesFiltered,
       tier_breakdown: {
-        tier_1: processedLeads.filter(l => l.icp_tier === 'TIER_1').length,
-        tier_2: processedLeads.filter(l => l.icp_tier === 'TIER_2').length,
-        tier_3: processedLeads.filter(l => l.icp_tier === 'TIER_3').length,
+        tier_1: processedLeads.filter(l => l.icp_tier.startsWith('TIER_1')).length,
+        tier_2: processedLeads.filter(l => l.icp_tier.startsWith('TIER_2')).length,
+        tier_3: processedLeads.filter(l => l.icp_tier.startsWith('TIER_3')).length,
         not_fit: processedLeads.filter(l => l.icp_tier === 'NOT_FIT').length,
       },
       total_database_size: historicalNames.size + processedLeads.length,
