@@ -1,11 +1,12 @@
 const express = require('express');
-const { stringify } = require('csv-stringify/sync'); // Fixed: was json2csv
+const { stringify } = require('csv-stringify/sync');
+const path = require('path');
 const router = express.Router();
 
 module.exports = (pool) => {
   // Serve dashboard HTML
   router.get('/', (req, res) => {
-    res.sendFile(__dirname + '/../public/dashboard.html');
+    res.sendFile(path.resolve(__dirname, '../public/dashboard.html'));
   });
 
   // API: Get all leads with filters
@@ -16,7 +17,7 @@ module.exports = (pool) => {
         market = null,
         minLikelihood = 0,
         maxLikelihood = 100,
-        sortBy = 'likelihood',
+        sortBy = 'likelihood_score',
         sortOrder = 'DESC',
         limit = 100,
         offset = 0,
@@ -26,7 +27,6 @@ module.exports = (pool) => {
       let query = 'SELECT * FROM leads WHERE 1=1';
       const params = [];
 
-      // Filters
       if (tier && tier !== 'all') {
         query += ` AND icp_tier = $${params.length + 1}`;
         params.push(tier);
@@ -43,7 +43,6 @@ module.exports = (pool) => {
       query += ` AND likelihood_score <= $${params.length + 1}`;
       params.push(maxLikelihood);
 
-      // Search
       if (search) {
         query += ` AND (company_name ILIKE $${params.length + 1} OR description ILIKE $${params.length + 2})`;
         params.push(`%${search}%`);
@@ -224,7 +223,6 @@ module.exports = (pool) => {
         'recommended_next_step'
       ];
 
-      // Fixed: replaced json2csv Parser with csv-stringify
       const csv = stringify(result.rows, {
         header: true,
         columns: fields,
