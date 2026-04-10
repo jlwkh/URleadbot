@@ -83,7 +83,7 @@ class LeadDiscovery {
     }
     this.apiKey = apiKey;
 
-    // Client with web search beta header
+    // Client with web search beta header (only used when ENABLE_WEB_SEARCH=true)
     this.clientWithSearch = new Anthropic({
       apiKey,
       defaultHeaders: {
@@ -91,10 +91,12 @@ class LeadDiscovery {
       },
     });
 
-    // Plain client (no beta header) for knowledge-only fallback
+    // Plain client — used for knowledge-only mode (default, much cheaper)
     this.clientKnowledge = new Anthropic({ apiKey });
 
-    this.webSearchAvailable = true; // assume available; flip to false on first 401
+    // Web search is expensive (~$1-2/query including search infra costs).
+    // Enable only when you want fresh real-time results. Default: off.
+    this.webSearchAvailable = process.env.ENABLE_WEB_SEARCH === 'true';
   }
 
   async executeSearchBatch() {
@@ -130,8 +132,8 @@ class LeadDiscovery {
     if (this.webSearchAvailable) {
       try {
         const message = await this.clientWithSearch.messages.create({
-          model: 'claude-opus-4-6',
-          max_tokens: 3000,
+          model: 'claude-haiku-4-5-20251001',
+          max_tokens: 1200,
           system: WEB_SEARCH_SYSTEM_PROMPT,
           tools: [{ type: 'web_search_20250305', name: 'web_search' }],
           messages: [{
@@ -169,8 +171,8 @@ class LeadDiscovery {
   async executeKnowledgeSearch(query) {
     try {
       const message = await this.clientKnowledge.messages.create({
-        model: 'claude-opus-4-6',
-        max_tokens: 3000,
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 1200,
         system: KNOWLEDGE_SYSTEM_PROMPT,
         messages: [{
           role: 'user',
