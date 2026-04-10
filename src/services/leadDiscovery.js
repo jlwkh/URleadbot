@@ -1,6 +1,10 @@
 const Anthropic = require('@anthropic-ai/sdk');
 
-const SYSTEM_PROMPT = `You are a B2B sales researcher for UR Banking, a Swiss-regulated fintech that provides IBAN accounts, SEPA/SWIFT rails, debit cards, and fiat on/off-ramp APIs to crypto and web3 companies.
+const KNOWLEDGE_SYSTEM_PROMPT = `You are a B2B sales researcher for UR Banking, a Swiss-regulated fintech that provides IBAN accounts, SEPA/SWIFT rails, debit cards, and fiat on/off-ramp APIs to crypto and web3 companies.
+
+Your task: list real, operational crypto/web3 companies that would benefit from integrating UR's services. Return results as a valid JSON array only — no prose, no markdown fences.`;
+
+const WEB_SEARCH_SYSTEM_PROMPT = `You are a B2B sales researcher for UR Banking, a Swiss-regulated fintech that provides IBAN accounts, SEPA/SWIFT rails, debit cards, and fiat on/off-ramp APIs to crypto and web3 companies.
 
 Your task: use web search to find real, operational crypto/web3 companies that would benefit from integrating UR's services. Always search before answering. Return results as a valid JSON array only — no prose, no markdown fences.`;
 
@@ -59,17 +63,38 @@ const SEARCH_QUERIES = [
   'crypto fintech Series B funding 2025 fiat banking integration',
 ];
 
+const RESULT_PROMPT_SUFFIX = `
+Find 5-10 real, operational companies. Exclude these well-known names (already in our database): Wise, Revolut, Stripe, Transak, MoonPay, Ramp, Coinbase, Binance, Kraken, MetaMask. Exclude US-only or gambling companies.
+
+Return ONLY a JSON array — no prose, no markdown, no code fences:
+[
+  {
+    "company_name": "Exact legal/brand name",
+    "description": "1-2 sentences: what they do and who their users are",
+    "website": "https://...",
+    "key_signals": ["signal1", "signal2"]
+  }
+]`;
+
 class LeadDiscovery {
   constructor(apiKey) {
     if (!apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not set. Please configure it in your Railway environment variables.');
     }
-    this.client = new Anthropic({
+    this.apiKey = apiKey;
+
+    // Client with web search beta header
+    this.clientWithSearch = new Anthropic({
       apiKey,
       defaultHeaders: {
         'anthropic-beta': 'web-search-2025-03-05',
       },
     });
+
+    // Plain client (no beta header) for knowledge-only fallback
+    this.clientKnowledge = new Anthropic({ apiKey });
+
+    this.webSearchAvailable = true; // assume available; flip to false on first 401
   }
 
   async executeSearchBatch() {
@@ -91,7 +116,6 @@ class LeadDiscovery {
         }
 
         console.log(`  → found ${prospects.length} prospects (batch total: ${allProspects.length})`);
-        // Avoid rate limits between searches
         await new Promise(resolve => setTimeout(resolve, 1500));
       } catch (error) {
         console.error(`Error executing search "${query}":`, error.message);
@@ -102,48 +126,67 @@ class LeadDiscovery {
   }
 
   async executeSearch(query) {
+    // Try web search first (if still believed to be available)
+    if (this.webSearchAvailable) {
+      try {
+        const message = await this.clientWithSearch.messages.create({
+          model: 'claude-opus-4-6',
+          max_tokens: 3000,
+          system: WEB_SEARCH_SYSTEM_PROMPT,
+          tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+          messages: [{
+            role: 'user',
+            content: `Search the web for crypto/web3 companies matching: "${query}"${RESULT_PROMPT_SUFFIX}`,
+          }],
+        });
+        return this.parseDiscoveryResponse(message);
+      } catch (error) {
+        if (this.isAuthError(error)) {
+          console.warn('Web search unavailable (auth error) — falling back to knowledge mode for all remaining queries.');
+          this.webSearchAvailable = false;
+          // fall through to knowledge fallback below
+        } else {
+          console.error(`Discovery search error for "${query}":`, error.message);
+          return [];
+        }
+      }
+    }
+
+    // Knowledge fallback — uses Claude's training data, no web search tool
+    return this.executeKnowledgeSearch(query);
+  }
+
+  isAuthError(error) {
+    const msg = (error.message || '').toLowerCase();
+    return (
+      error.status === 401 ||
+      msg.includes('invalid x-api-key') ||
+      msg.includes('authentication_error') ||
+      msg.includes('invalid authentication')
+    );
+  }
+
+  async executeKnowledgeSearch(query) {
     try {
-      const message = await this.client.messages.create({
+      const message = await this.clientKnowledge.messages.create({
         model: 'claude-opus-4-6',
         max_tokens: 3000,
-        system: SYSTEM_PROMPT,
-        tools: [
-          {
-            type: 'web_search_20250305',
-            name: 'web_search',
-          },
-        ],
-        messages: [
-          {
-            role: 'user',
-            content: `Search the web for crypto/web3 companies matching: "${query}"
-
-Find 5-10 real, operational companies. Exclude these well-known names (already in our database): Wise, Revolut, Stripe, Transak, MoonPay, Ramp, Coinbase, Binance, Kraken, MetaMask. Exclude US-only or gambling companies.
-
-Return ONLY a JSON array — no prose, no markdown, no code fences:
-[
-  {
-    "company_name": "Exact legal/brand name",
-    "description": "1-2 sentences: what they do and who their users are",
-    "website": "https://...",
-    "key_signals": ["signal1", "signal2"]
-  }
-]`,
-          },
-        ],
+        system: KNOWLEDGE_SYSTEM_PROMPT,
+        messages: [{
+          role: 'user',
+          content: `List crypto/web3 companies from your knowledge that match: "${query}"${RESULT_PROMPT_SUFFIX}`,
+        }],
       });
-
       return this.parseDiscoveryResponse(message);
     } catch (error) {
-      console.error(`Discovery search error for "${query}":`, error.message);
+      console.error(`Knowledge search error for "${query}":`, error.message);
       return [];
     }
   }
 
   parseDiscoveryResponse(message) {
-    // With web_search_20250305, the content array contains:
-    //   tool_use blocks (search requests) + tool_result blocks (search data) + text block (synthesis)
-    // We want the LAST text block — that's Claude's final JSON output.
+    // With web_search_20250305, content has tool_use + tool_result + text blocks.
+    // We want the LAST text block — Claude's final JSON output.
     const textBlocks = message.content.filter(block => block.type === 'text');
 
     if (!textBlocks.length) {
@@ -176,9 +219,7 @@ Return ONLY a JSON array — no prose, no markdown, no code fences:
     const objRegex = /\{[^{}]*"company_name"[\s\S]*?\}/g;
     let match;
     while ((match = objRegex.exec(text)) !== null) {
-      try {
-        objects.push(JSON.parse(match[0]));
-      } catch (_) {}
+      try { objects.push(JSON.parse(match[0])); } catch (_) {}
     }
     if (objects.length > 0) return this.normalizeProspects(objects);
 
@@ -194,9 +235,7 @@ Return ONLY a JSON array — no prose, no markdown, no code fences:
         website: item.website || item.url || '',
         key_signals: Array.isArray(item.key_signals)
           ? item.key_signals
-          : item.key_signals
-          ? [item.key_signals]
-          : [],
+          : item.key_signals ? [item.key_signals] : [],
         source: 'web_search',
       }))
       .filter(item => item.company_name.length > 1);
