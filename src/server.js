@@ -211,8 +211,8 @@ async function saveLead(pool, lead) {
 
 // Schedule daily task
 // Format: 0 9 * * * (09:00 UTC every day)
-cron.schedule('0 9 * * *', async () => {
-  console.log('🤖 Scheduled daily lead search starting...');
+cron.schedule('0 16 * * 5', async () => {
+  console.log('🤖 Scheduled weekly lead search starting (Saturday 00:00 UTC+8)...');
   try {
     await runDailyLeadSearch();
   } catch (error) {
@@ -298,7 +298,7 @@ async function start() {
     
     app.listen(PORT, () => {
       console.log(`🚀 UR Lead Generation Bot running on port ${PORT}`);
-      console.log(`📅 Daily search scheduled for 09:00 UTC`);
+      console.log(`📅 Weekly search scheduled for Saturday 00:00 UTC+8 (Friday 16:00 UTC)`);
       console.log(`✉️ Email: ${process.env.EMAIL_TO || 'jonathan.low@ur.app'}`);
     });
   } catch (error) {
